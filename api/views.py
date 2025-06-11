@@ -1,9 +1,9 @@
 from django.shortcuts import render
 from django.http import HttpResponseBadRequest
 from rest_framework.decorators import api_view
-from rest_framework.response import Response  # 使用 DRF Response
+from rest_framework.response import Response
 from rest_framework import status
-from .models import Order
+from .models import Order, Product, OrderItem
 from functools import wraps
 from django.db import transaction
 
@@ -24,79 +24,143 @@ def require_token_auth(view_func):
 @api_view(['POST'])
 @require_token_auth
 def import_order(request):
+    """
+    Expected Input:
+    - data: {
+            "customer_name": 'userA',
+            "items": [
+                {
+                    "product_name": "productA",
+                    "quantity": 1,
+                    "price": 250
+                },
+                {
+                    "product_name": "productB",
+                    "quantity": 2,
+                    "price": 320
+                }
+            ]
+        }
+    """
+    customer_name = request.data.get('customer_name')
+    items_data = request.data.get('items')
+
+    #check missing_required_field
+    if customer_name is None:
+        return Response({
+                    'message': 'missing customer name'
+                    }, 
+                    status=status.HTTP_400_BAD_REQUEST)
+
+    if items_data is None or not isinstance(items_data, list) or len(items_data) == 0: # 判斷資料格式
+        return Response({
+                    'message': 'missing product items'
+                    }, 
+                    status=status.HTTP_400_BAD_REQUEST)
+
+    #check data format
+    if not isinstance(customer_name, str):
+        return Response({
+                    'message': 'invalid format: customer_name'
+                    }, 
+                    status=status.HTTP_400_BAD_REQUEST)
+    #check column of items for column existence, data format, data constrain
+    product_items = []
+    total_price = 0
+    for item in items_data:
+        product_name = item['product_name']
+        quantity = item['quantity']
+        price = item['price']
+
+        #product name
+        if not product_name:
+            return Response({
+                    'message': 'incomplete product record: missing product_name'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(product_name, str):
+            return Response({
+                    'message': 'invalid data type: product_name'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+        #check product name exist in DB
+        try:
+            product = Product.objects.get(name=product_name)
+
+        except Product.DoesNotExist:
+            return Response({
+                    'message': f'{product_name} does not exist'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        #check quantity
+        if not quantity:
+            return Response({
+                    'message': 'incomplete product record: missing quantity'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(quantity, int):
+            return Response({
+                    'message': 'invalid data type: quantity'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        if quantity <= 0:
+            return Response({
+                    'message': 'quantity less than or equal to 0'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        #check price
+        if not price:
+            return Response({
+                    'message': 'incomplete product record: missing price'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(price, int):
+            return Response({
+                    'message': 'invalid data type: price'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        if product.price != price:
+            return Response({
+                    'message':  f'invalid price of {product_name}'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST)
+
+        total_price += quantity * price
+        product_items.append({
+                'product_obj':product,
+                'quantity': quantity
+                })
 
     try:
-    	with transaction.atomic():
+        with transaction.atomic():
 
-    		items_data = request.data.get('items', [])
-    		total_price = 0
-            order = Order(total_price=0)
+            order = Order(total_price=total_price, customer_name=customer_name)
             order.full_clean()
             order.save()
-    		
-    		if not items_data:
-                return Response({
-                    'status': 'error',
-                    'message': 'offer at least one product name please!'
-                }, status=status.HTTP_400_BAD_REQUEST)
 
-            for item_data in items_data:
-            	if not product_name or not quantity:
-                    return Response({
-                        'status': 'error',
-                        'message': f'miss information，receive: product_name={product_name}, quantity={quantity}'
-                    }, status=status.HTTP_400_BAD_REQUEST)
+            order_item_models = []
+            for item in product_items:
+                order_item_models.append(OrderItem(order=order, product=item['product_obj'], quantity=item['quantity'], price=item['product_obj'].price))
 
-                #check if product exist
-                try:
-                	product = Product.objects.get(name=product_name)
-                except Product.DoesNotExist:
-                	return Response({
-                        'status': 'error',
-                        'message': f'product name "{product_name}" does not exist in product model'
-                    }, status=status.HTTP_400_BAD_REQUEST)
-                
-                #check value > 0
-                try:
-                    quantity = int(item_data.get('quantity'))
-                    if quantity < 1:
-                        raise ValueError
-                except (ValueError, TypeError):
-                    return Response({
-                        'status': 'error',
-                        'message': f'quantity {quantity} should be positive'
-                    }, status=status.HTTP_400_BAD_REQUEST)
-
-                total_price += product.price * quantity
-
-                OrderItem.objects.create(
-                    order=order,
-                    product=product,
-                    quantity=quantity,
-                    price_snapshot=product.price
-                )
-
-            order.total_price = total_price
-            order.save()
+            OrderItem.objects.bulk_create(order_item_models)
 
         return Response({
-            'status': 'success',
             'order_number': f'{order.order_number:08d}',
+            'customer_name': order.customer_name,
             'total_price': order.total_price,
             'created_time': order.created_time.isoformat(),
-            'items': [
-                    {
-                        'product_number': item.product.product_number,
-                        'product_name': item.product.name,
-                        'quantity': item.quantity,
-                        'price': item.price
-                    } for item in order.items.all()
-                ],
             'message': 'order created success'
-        }, status=status.HTTP_200_OK)
+        }, status=status.HTTP_201_CREATED)
+
     except Exception as e:
-    	return Response({
-            'status': 'error',
-            'message': str(e)
-        }, status=status.HTTP_400_BAD_REQUEST)
-    
+        return Response({
+                    'message': 'order creation failed'
+                    },
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR)
