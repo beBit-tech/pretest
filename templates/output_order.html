@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Output Order</title>
+    {% load static%}
+    <link href = "{% static 'output_order.css'%}" rel="stylesheet" href="/html/styles.css">
+
+</head>
+<body>
+
+<ul>
+{% for d in data %}
+<li>Order Number: {{ d.order_number}}</li>
+<li>Total Price: {{ d.total_price}}</li>
+<li>Created Time UTC: {{ d.created_time}}</li>
+<hr style = "width:100%">
+<br/>
+{% endfor %}
+</ul>
+</body>
+</html>

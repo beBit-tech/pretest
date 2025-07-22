@@ -1,7 +1,10 @@
 from django.contrib import admin
 from django.urls import path
-from api.views import import_order
+from api import views 
 
 urlpatterns = [
-    path('import-order/', import_order)
-]
+    path('',views.sayhello),
+    path('hello/<str:username>',views.greet),
+    path('output-order/',views.output_order),
+    path('import-order/',views.import_order),
+    path('submit-form/',views.submit_form)]
