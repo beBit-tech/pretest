@@ -10,8 +10,8 @@ class Order(models.Model):
 class Product(models.Model):
     product_name = models.CharField(("Product-name"), max_length=10)
     product_number = models.IntegerField(("Product-number"))
-    product_sold = models.IntegerField(("Product-sold"))
+    product_sold = models.IntegerField(("Product-sold"), default=0)
 
 class OrderItem(models.Model):
-    models.ForeignKey("Order", on_delete=models.CASCADE)
-    models.ForeignKey("Product", on_delete=models.CASCADE)
+    order = models.ForeignKey("Order", on_delete=models.CASCADE)
+    product = models.ForeignKey("Product", on_delete=models.CASCADE)
