@@ -7,16 +7,21 @@ from .models import Order
 
 ACCEPTED_TOKEN = ('omni_pretest_token')
 
+def check_token(func):
+    def func1(request):
+        token = request.data.get("token")
+        if token != ACCEPTED_TOKEN:
+            return HttpResponseBadRequest("token invaild")
+        return func(request)
+    return func1
 
 @api_view(['POST'])
+@check_token
 def import_order(request):
-    token = request.data.get("token")
     order_number = request.data.get("order_number")
     total_price = request.data.get("total_price")
 
-    if token != ACCEPTED_TOKEN:
-        return HttpResponseBadRequest("token invaild")
-    elif not all([order_number, total_price]):
+    if not all([order_number, total_price]):
         return HttpResponseBadRequest("parameter invaild")
     else:
         new_order = Order.objects.create(
